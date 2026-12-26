@@ -7,8 +7,12 @@ NODES := router0 router1 router2 host0 server0 server1 router3
 .PHONY: build rebuild up down reset restart
 .PHONY: status logs check
 .PHONY: shell-host0 shell-server0 shell-server1 shell-router0 shell-router1 shell-router2 shell-router3
-.PHONY: node-off node-on node-bounce node-kill
+.PHONY: node-off node-on node-bounce node-kill node-on-clean node-bounce-clean node-bounce-restore-nameserver
+.PHONY: node-off-script node-on-script node-bounce-script node-kill-script
 .PHONY: xdag xroute
+.PHONY: node-restore-route node-bounce-restore
+
+
 
 define require_node
 	@test -n "$(NODE)" || { echo "Usage: make $@ NODE=<node>"; exit 1; }
@@ -121,32 +125,87 @@ xroute:
 
 
 
-node-off:
+node-off-script:
 	$(require_node)
 	$(COMPOSE) exec -T $(NODE) /opt/xia-core/scripts/node-ctl.sh off
 
-node-kill:
+node-kill-script:
 	$(require_node)
 	$(COMPOSE) exec -T $(NODE) /opt/xia-core/scripts/node-ctl.sh kill
 
-node-on:
+node-on-script:
 	$(require_node)
 	$(COMPOSE) exec -T $(NODE) /opt/xia-core/scripts/node-ctl.sh on
 
 
-# node-off:
-# 	$(require_node)
-# 	$(COMPOSE) exec $(NODE) /opt/xia-core/bin/xianet stop
+node-off:
+	$(require_node)
+	$(COMPOSE) exec $(NODE) /opt/xia-core/bin/xianet stop
 
-# node-kill:
-# 	$(require_node)
-# 	$(COMPOSE) exec $(NODE) /opt/xia-core/bin/xianet kill
+node-kill:
+	$(require_node)
+	$(COMPOSE) exec $(NODE) /opt/xia-core/bin/xianet kill
 
-# node-on:
-# 	$(require_node)
-# 	$(COMPOSE) exec $(NODE) bash -c 'if [ "$$XIA_NAMESERVER" = "1" ]; then /opt/xia-core/bin/xianet -r -n start; elif [[ "$(NODE)" == router* ]]; then /opt/xia-core/bin/xianet -r start; else /opt/xia-core/bin/xianet -t start; fi'
+node-on:
+	$(require_node)
+	$(COMPOSE) exec $(NODE) bash -c 'if [ "$$XIA_NAMESERVER" = "1" ]; then /opt/xia-core/bin/xianet -r -n start; elif [[ "$(NODE)" == router* ]]; then /opt/xia-core/bin/xianet -r start; else /opt/xia-core/bin/xianet -t start; fi'
 
 node-bounce:
 	$(require_node)
 	$(MAKE) node-off NODE=$(NODE)
 	$(MAKE) node-on NODE=$(NODE)
+
+node-on-clean:
+	$(require_node)
+	$(COMPOSE) exec -T $(NODE) bash -c 'cd /opt/xia-core && rm -f /tmp/*.sock /tmp/xcache* && if [ "$$XIA_NAMESERVER" = "1" ]; then setsid -w ./bin/xianet -r -n start; elif [[ "$(NODE)" == router* ]]; then setsid -w ./bin/xianet -r start; else setsid -w ./bin/xianet -t start; fi > /proc/1/fd/1 2>&1 < /dev/null'
+	@sleep 10
+	$(COMPOSE) exec -T $(NODE) /opt/xia-core/bin/xianet check || true
+
+node-bounce-full:
+	$(require_node)
+	$(MAKE) check
+	$(MAKE) xroute NODE=$(NODE)
+	$(MAKE) node-off NODE=$(NODE)
+	$(MAKE) node-on NODE=$(NODE)
+	$(MAKE) check
+	$(MAKE) node-on-clean NODE=$(NODE)
+	$(MAKE) check
+	$(MAKE) xroute NODE=$(NODE)
+
+
+# Stop, then start with cleanup
+node-bounce-clean:
+	$(require_node)
+	$(MAKE) check
+	$(MAKE) xroute NODE=$(NODE)
+	$(MAKE) node-off NODE=$(NODE)
+	$(MAKE) node-on-clean NODE=$(NODE)
+	$(MAKE) check
+	$(MAKE) xroute NODE=$(NODE)
+
+
+node-restore-route:
+	$(require_node)
+	$(COMPOSE) exec -T $(NODE) bash -c 'cd /opt/xia-core && \
+	  HID=$$(awk "{ for (i=1;i<=NF;i++) if (\$$i ~ /^HID:/) { print \$$i; exit } }" etc/resolv.conf) && \
+	  echo "own HID: $$HID" && \
+	  bin/xroute -a "HID,$$HID,-2" && \
+	  bin/xroute | grep -i "$${HID#HID:}"'
+
+# Restore test: before, bounce, wrong route, fix, after
+node-bounce-restore-nameserver:
+	$(require_node)
+	@echo "##### BEFORE #####"
+	$(MAKE) xroute NODE=$(NODE)
+	$(MAKE) node-off NODE=$(NODE)
+	$(MAKE) node-on-clean NODE=$(NODE)
+	@echo "##### AFTER RESTART (route expected wrong) #####"
+	$(MAKE) xroute NODE=$(NODE)
+	-$(COMPOSE) exec -T host0 xping -c 5 $(NODE)
+	@echo "##### RESTORING ROUTE #####"
+	$(MAKE) node-restore-route NODE=$(NODE)
+	@echo "##### AFTER RESTORE #####"
+	$(COMPOSE) exec -T host0 xping -c 5 $(NODE)
+	@sleep 10
+	$(MAKE) xroute NODE=$(NODE)
+	$(MAKE) check
