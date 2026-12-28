@@ -15,9 +15,15 @@
 #           router2 -> "server0 server1"
 #       Empty/unset -> transit router with no local hosts.
 #
+#   XIA_EXPECTED_ADS
+#       Number of ADs that must appear in xroute before stopping xrouted.
+#       Defaults to 3 (AD0, AD1, AD2).
 
 
+rm -f "/shared/dag_$(hostname).txt"
 cd /opt/xia-core
+
+
 
 rsyslogd
 
@@ -26,16 +32,6 @@ rm -f /tmp/xsocket* /tmp/icid* /tmp/xcache* /tmp/click*
 
 mkdir -p /shared
 
-# ----------------------------------------------------------------------
-# Remove stale DAG files belonging to hosts attached to THIS router.
-# ----------------------------------------------------------------------
-
-if [ -n "$XIA_PEER_HOSTS" ]; then
-    for host in $XIA_PEER_HOSTS; do
-        rm -f /shared/dag_${host}.txt
-    done
-fi
-
 if [ "$XIA_NAMESERVER" = "1" ]; then
     # ------------------------------------------------------------------
     # Nameserver router
@@ -43,7 +39,8 @@ if [ "$XIA_NAMESERVER" = "1" ]; then
 
 
      # The shared volume survives container recreation, so remove resolver
-    # state from the previous run.
+    # state from the previous run
+    rm -f etc/resolv.conf
     rm -f /shared/resolv_$(hostname).conf
     rm -f /shared/nameserver_$(hostname).ready
 
@@ -161,6 +158,23 @@ if [ -n "$XIA_PEER_HOSTS" ]; then
 else
     echo "[$(hostname)] no local peer hosts configured (transit router) -- skipping hosts.xia"
 fi
+
+EXPECTED_ADS="${XIA_EXPECTED_ADS:-3}"
+echo "[$(hostname)] waiting for $EXPECTED_ADS AD routes to converge..."
+
+until [ "$(./bin/xroute | awk '$1 == "AD" && $2 ~ /^ad:/ {count++} END {print count+0}')" -ge "$EXPECTED_ADS" ]; do
+    sleep 1
+done
+
+# Brief grace period so neighboring routers also finish receiving LSAs.
+sleep 5
+
+cat /shared/dag_*.txt > etc/hosts.xia
+echo "[$(hostname)] hosts.xia ready:"
+cat etc/hosts.xia
+
+./bin/xroute -a "HID,${router_hid},-2"
+echo "[$(hostname)] routes converged; locked self-route for $router_hid"
 
 ./bin/xianet check || true
 

@@ -14,6 +14,8 @@
 #
 #       If unset, this node waits only for itself.
 
+rm -f "/shared/dag_$(hostname).txt"
+
 cd /opt/xia-core
 
 rsyslogd

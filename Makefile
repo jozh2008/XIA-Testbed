@@ -10,6 +10,7 @@ NODES := router0 router1 router2 host0 server0 server1 router3
 .PHONY: node-off node-on node-bounce node-kill node-on-clean node-bounce-clean node-bounce-restore-nameserver
 .PHONY: node-off-script node-on-script node-bounce-script node-kill-script
 .PHONY: xdag xroute
+.PHONY: install-bats test
 .PHONY: node-restore-route node-bounce-restore
 
 
@@ -112,6 +113,33 @@ xdag:
 xroute:
 	@test -n "$(NODE)" || (echo "Usage: make xroute NODE=host0"; exit 1)
 	$(COMPOSE) exec $(NODE) xroute
+
+# ============================================================
+# Automated Testing (Bats) 
+# ============================================================
+
+install-bats:
+	@if command -v bats >/dev/null 2>&1; then \
+		echo "Bats is already installed at $$(command -v bats)"; \
+		bats --version; \
+	else \
+		echo "Cloning bats-core repository..."; \
+		git clone --depth 1 https://github.com/bats-core/bats-core.git /tmp/bats-core; \
+		echo "Installing bats..."; \
+		(cd /tmp/bats-core && sudo ./install.sh /usr/local); \
+		rm -rf /tmp/bats-core; \
+		echo "Checking bats installation..."; \
+		if command -v bats >/dev/null 2>&1; then \
+			echo "Bats installed successfully at $$(command -v bats)"; \
+			bats --version; \
+		else \
+			echo "Bats installation failed or bats is not on your PATH."; \
+			exit 1; \
+		fi; \
+	fi
+
+test: install-bats
+	bats tests/testbed.bats
 
 
 # ============================================================
