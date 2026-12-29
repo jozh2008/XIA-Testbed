@@ -23,7 +23,7 @@ run_xping() {
     if [ "$status" -ne 0 ] || [[ "$output" != *"$expected"* ]]; then
         printf 'FAIL [xping: %s -> %s] (status: %s)\n' "$src" "$dst" "$status"
         printf 'Expected to contain: %s\n' "$expected"
-        printf '--- output ---\n%s\n--------------\n' "${output:-<empty>}"
+        printf -- '--- output ---\n%s\n--------------\n' "${output:-<empty>}"
         return 1
     fi
 }
@@ -141,10 +141,19 @@ run_xping() {
 
     # Run xftp client on host0 non-interactively
     run bash -c "printf 'get cid_test.txt downloaded_test.txt\nquit\n' | $COMPOSE exec -T -w '$XFTP_DIR' host0 ./xftp -v"
-    [ "$status" -eq 0 ]
+    if [ "$status" -ne 0 ]; then
+        printf 'FAIL [xftp: host0 -> server0 (xftp -v)] (status: %s)\n' "$status"
+        printf -- '--- xftp -v output ---\n%s\n----------------------\n' "${xftp_output:-<empty>}"
+        return 1
+    fi
 
     # Verify downloaded file content on host0
     run $COMPOSE exec -T -w "$XFTP_DIR" host0 cat downloaded_test.txt
-    [ "$status" -eq 0 ]
-    [ "$output" = "$expected" ]
+    if [ "$status" -ne 0 ] || [[ "$output" != "$expected" ]]; then
+        printf 'FAIL [xftp: host0 -> server0 (cat downloaded_test.txt)] (status: %s)\n' "$status"
+        printf 'Expected: %s\n' "$expected"
+        printf -- '--- cat output ---\n%s\n------------------\n' "${output:-<empty>}"
+        printf -- '--- xftp -v output ---\n%s\n----------------------\n' "${xftp_output:-<empty>}"
+        return 1
+    fi
 }
