@@ -12,7 +12,7 @@ teardown() {
 }
 
 # ============================================================
-# 1. xping Connectivity Tests (All 30 Pairs)
+# 1. xping Connectivity Tests (All 42 Pairs)
 # ============================================================
 
 run_xping() {
@@ -34,6 +34,7 @@ run_xping() {
 @test "xping: host0 -> router0" { run_xping host0 router0; }
 @test "xping: host0 -> router1" { run_xping host0 router1; }
 @test "xping: host0 -> router2" { run_xping host0 router2; }
+@test "xping: host0 -> router3" { run_xping host0 router3; }
 
 # --- From server0 (AD2, 172.20.3.10) ---
 @test "xping: server0 -> host0"   { run_xping server0 host0; }
@@ -41,6 +42,7 @@ run_xping() {
 @test "xping: server0 -> router0" { run_xping server0 router0; }
 @test "xping: server0 -> router1" { run_xping server0 router1; }
 @test "xping: server0 -> router2" { run_xping server0 router2; }
+@test "xping: server0 -> router3" { run_xping server0 router3; }
 
 # --- From server1 (AD2, 172.20.4.10) ---
 @test "xping: server1 -> host0"   { run_xping server1 host0; }
@@ -48,13 +50,15 @@ run_xping() {
 @test "xping: server1 -> router0" { run_xping server1 router0; }
 @test "xping: server1 -> router1" { run_xping server1 router1; }
 @test "xping: server1 -> router2" { run_xping server1 router2; }
+@test "xping: server1 -> router3" { run_xping server1 router3; }
 
-# --- From router0 (AD0 <-> AD1, 172.20.0.2 / 172.20.1.3) ---
+# --- From router0 (AD0 <-> AD1, 172.20.0.2 / 172.20.1.3 / 172.20.5.2) ---
 @test "xping: router0 -> host0"   { run_xping router0 host0; }
 @test "xping: router0 -> server0" { run_xping router0 server0; }
 @test "xping: router0 -> server1" { run_xping router0 server1; }
 @test "xping: router0 -> router1" { run_xping router0 router1; }
 @test "xping: router0 -> router2" { run_xping router0 router2; }
+@test "xping: router0 -> router3" { run_xping router0 router3; }
 
 # --- From router1 (AD1 / nameserver, 172.20.1.2 / 172.20.2.2) ---
 @test "xping: router1 -> host0"   { run_xping router1 host0; }
@@ -62,13 +66,23 @@ run_xping() {
 @test "xping: router1 -> server1" { run_xping router1 server1; }
 @test "xping: router1 -> router0" { run_xping router1 router0; }
 @test "xping: router1 -> router2" { run_xping router1 router2; }
+@test "xping: router1 -> router3" { run_xping router1 router3; }
 
-# --- From router2 (AD1 <-> AD2, 172.20.2.3 / 172.20.3.2 / 172.20.4.2) ---
+# --- From router2 (AD1 <-> AD2, 172.20.2.3 / 172.20.3.2 / 172.20.4.2 / 172.20.6.3) ---
 @test "xping: router2 -> host0"   { run_xping router2 host0; }
 @test "xping: router2 -> server0" { run_xping router2 server0; }
 @test "xping: router2 -> server1" { run_xping router2 server1; }
 @test "xping: router2 -> router0" { run_xping router2 router0; }
 @test "xping: router2 -> router1" { run_xping router2 router1; }
+@test "xping: router2 -> router3" { run_xping router2 router3; }
+
+# --- From router3 (AD0 <-> AD3 <-> AD2, 172.20.5.3 / 172.20.6.2) ---
+@test "xping: router3 -> host0"   { run_xping router3 host0; }
+@test "xping: router3 -> server0" { run_xping router3 server0; }
+@test "xping: router3 -> server1" { run_xping router3 server1; }
+@test "xping: router3 -> router0" { run_xping router3 router0; }
+@test "xping: router3 -> router1" { run_xping router3 router1; }
+@test "xping: router3 -> router2" { run_xping router3 router2; }
 
 # ============================================================
 # 2. Echo Client / Server Test
@@ -146,6 +160,64 @@ run_xping() {
         printf -- '--- xftp -v output ---\n%s\n----------------------\n' "${xftp_output:-<empty>}"
         return 1
     fi
+
+    # Verify downloaded file content on host0
+    run $COMPOSE exec -T -w "$XFTP_DIR" host0 cat downloaded_test.txt
+    if [ "$status" -ne 0 ] || [[ "$output" != "$expected" ]]; then
+        printf 'FAIL [xftp: host0 -> server0 (cat downloaded_test.txt)] (status: %s)\n' "$status"
+        printf 'Expected: %s\n' "$expected"
+        printf -- '--- cat output ---\n%s\n------------------\n' "${output:-<empty>}"
+        printf -- '--- xftp -v output ---\n%s\n----------------------\n' "${xftp_output:-<empty>}"
+        return 1
+    fi
+}
+
+@test "xftp: host0 retrieves file from server0 with correct content" {
+    local expected="This file is routed by its hash, not its location."
+    local xftp_output
+    local source_hash
+    local downloaded_hash
+
+    # Remove any files left from previous runs
+    $COMPOSE exec -T -w "$XFTP_DIR" host0 \
+        rm -f downloaded_test.txt
+
+    # Create source file on server0
+    run $COMPOSE exec -T -w "$XFTP_DIR" server0 \
+        bash -c "printf '%s\n' '$expected' > cid_test.txt"
+    [ "$status" -eq 0 ]
+
+    # Calculate source hash
+    run $COMPOSE exec -T -w "$XFTP_DIR" server0 \
+        sha256sum cid_test.txt
+    [ "$status" -eq 0 ]
+    source_hash="${output%% *}"
+
+    # Start XFTP server
+    $COMPOSE exec -d -w "$XFTP_DIR" server0 ./xftpd
+    sleep 2
+
+    # Retrieve file from host0
+    run bash -c \
+        "printf 'get cid_test.txt downloaded_test.txt\nquit\n' |
+         $COMPOSE exec -T -w '$XFTP_DIR' host0 ./xftp -v"
+
+    xftp_output="$output"
+
+    if [ "$status" -ne 0 ]; then
+        printf 'XFTP failed:\n%s\n' "$xftp_output"
+        return 1
+    fi
+
+    # Calculate downloaded file hash
+    run $COMPOSE exec -T -w "$XFTP_DIR" host0 \
+        sha256sum downloaded_test.txt
+
+    [ "$status" -eq 0 ]
+    downloaded_hash="${output%% *}"
+
+    # Verify content integrity
+    [ "$source_hash" = "$downloaded_hash" ]
 
     # Verify downloaded file content on host0
     run $COMPOSE exec -T -w "$XFTP_DIR" host0 cat downloaded_test.txt
