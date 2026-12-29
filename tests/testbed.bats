@@ -23,7 +23,7 @@ run_xping() {
     if [ "$status" -ne 0 ] || [[ "$output" != *"$expected"* ]]; then
         printf 'FAIL [xping: %s -> %s] (status: %s)\n' "$src" "$dst" "$status"
         printf 'Expected to contain: %s\n' "$expected"
-        printf '--- output ---\n%s\n--------------\n' "${output:-<empty>}"
+        printf -- '--- output ---\n%s\n--------------\n' "${output:-<empty>}"
         return 1
     fi
 }
