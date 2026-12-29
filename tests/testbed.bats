@@ -12,15 +12,20 @@ teardown() {
 }
 
 # ============================================================
-# 1. xping Connectivity Tests (All 6 Pairs)
+# 1. xping Connectivity Tests (All 30 Pairs)
 # ============================================================
 
 run_xping() {
+    local expected="3 packets transmitted, 3 packets received, 0% packet loss"
     local src="$1"
     local dst="$2"
     run $COMPOSE exec -T "$src" xping -c 3 "$dst"
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"3 packets transmitted, 3 packets received, 0% packet loss"* ]]
+    if [ "$status" -ne 0 ] || [[ "$output" != *"$expected"* ]]; then
+        printf 'FAIL [xping: %s -> %s] (status: %s)\n' "$src" "$dst" "$status"
+        printf 'Expected to contain: %s\n' "$expected"
+        printf '--- output ---\n%s\n--------------\n' "${output:-<empty>}"
+        return 1
+    fi
 }
 
 # --- From host0 (AD0, 172.20.0.10) ---
