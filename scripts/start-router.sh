@@ -163,6 +163,7 @@ echo "[$(hostname)] hosts.xia ready:"
 cat etc/hosts.xia
 
 ./bin/xroute -a "HID,${router_hid},-2"
+pkill xrouted || true
 echo "[$(hostname)] routes converged; locked self-route for $router_hid"
 
 ./bin/xianet check || true
