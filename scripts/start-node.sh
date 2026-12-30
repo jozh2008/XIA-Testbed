@@ -65,7 +65,7 @@ cat /sys/class/net/eth0/address > /shared/mac_$(hostname).txt
 # ----------------------------------------------------------------------
 
 
-until xdag > /shared/dag_$(hostname).txt 2>/dev/null && [ -s /shared/dag_$(hostname).txt ]; do
+until xdag > /shared/dag_$(hostname).txt 2>> /tmp/xdag_err.log && [ -s /shared/dag_$(hostname).txt ]; do
     sleep 1
 done
 

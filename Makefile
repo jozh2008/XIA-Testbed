@@ -47,11 +47,7 @@ up:
 	$(COMPOSE) up -d --build
 
 down:
-	$(COMPOSE) down
-
-reset:
 	$(COMPOSE) down -v --remove-orphans
-	rm -f captures/*.pcap
 
 restart:
 	$(MAKE) down
@@ -180,8 +176,10 @@ node-on:
 
 node-bounce:
 	$(require_node)
+	$(MAKE) check
 	$(MAKE) node-off NODE=$(NODE)
 	$(MAKE) node-on NODE=$(NODE)
+	$(MAKE) check
 
 node-on-clean:
 	$(require_node)

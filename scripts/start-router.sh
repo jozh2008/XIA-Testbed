@@ -29,13 +29,13 @@
 #
 #   XIA_STARTUP_TIMEOUT
 #       Maximum seconds to wait for resolv.conf, nameserver readiness, xdag,
-#       and local peer host DAGs. Defaults to 60 seconds.
+#       and local peer host DAGs. Defaults to 180 seconds.
 
 set -uo pipefail
 shopt -s nullglob
 
 node="$(hostname)"
-STARTUP_TIMEOUT="${XIA_STARTUP_TIMEOUT:-60}"
+STARTUP_TIMEOUT="${XIA_STARTUP_TIMEOUT:-180}"
 EXPECTED_ADS="${XIA_EXPECTED_ADS:-4}"
 AD_CONVERGENCE_TIMEOUT="${XIA_AD_CONVERGENCE_TIMEOUT:-120}"
 
@@ -196,9 +196,12 @@ echo "[$node] restored router self-route for $router_hid"
 
 tmp_dag="/shared/dag_${node}.txt.tmp"
 dag_wait_start=$SECONDS
-until xdag > "$tmp_dag" 2>/dev/null && [ -s "$tmp_dag" ]; do
+until xdag > "$tmp_dag" 2>> /tmp/xdag_err.log && [ -s "$tmp_dag" ]; do
     if [ $((SECONDS - dag_wait_start)) -ge "$STARTUP_TIMEOUT" ]; then
         echo "[$node] ERROR: timed out after ${STARTUP_TIMEOUT}s waiting for xdag output" >&2
+        echo "[$node] --- /tmp/xdag_err.log ---" >&2
+        cat /tmp/xdag_err.log >&2 || true
+        echo "[$node] --- end xdag_err.log ---" >&2
         rm -f "$tmp_dag"
         exit 1
     fi
