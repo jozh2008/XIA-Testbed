@@ -8,6 +8,10 @@
 #       Space-separated list of hostnames whose DAGs must be present
 #       before this node builds hosts.xia.
 #
+#   XIA_ROUTERS
+#       Space-separated list of router hostnames whose DAGs must be present
+#       before this node starts.
+#
 #       Example:
 #           XIA_PEER_HOSTS="host0"
 #           XIA_PEER_HOSTS="server0 server1"
@@ -27,6 +31,11 @@ rm -f /tmp/xsocket* /tmp/icid* /tmp/xcache* /tmp/click*
 # Wait for the nameserver router to publish the CURRENT resolver config.
 # ----------------------------------------------------------------------
 
+
+if [ -z "${EXPECTED_NAMESERVERS:-}" ]; then
+    echo "[$(hostname)] ERROR: EXPECTED_NAMESERVERS must be set" >&2
+    exit 1
+fi
 
 echo "[$(hostname)] waiting for at least one nameserver from: $EXPECTED_NAMESERVERS"
 while true; do
@@ -48,8 +57,14 @@ cat etc/resolv.conf
 # Wait for ALL routers to finish xdag before starting this host.
 # ----------------------------------------------------------------------
 
-echo "[$(hostname)] waiting for router DAGs before joining..."
-for r in router0 router1 router2 router3; do
+if [ -z "${XIA_ROUTERS:-}" ]; then
+    echo "[$(hostname)] ERROR: XIA_ROUTERS must be set" >&2
+    exit 1
+fi
+
+read -r -a router_list <<< "$XIA_ROUTERS"
+echo "[$(hostname)] waiting for router DAGs from: $XIA_ROUTERS"
+for r in "${router_list[@]}"; do
     until [ -s "/shared/dag_${r}.txt" ]; do
         sleep 1
     done

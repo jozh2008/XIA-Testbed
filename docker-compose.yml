@@ -179,6 +179,7 @@ services:
     environment:
       - XIA_PEER_HOSTS=host0 server0 server1
       - EXPECTED_NAMESERVERS=router1 router3
+      - XIA_ROUTERS=${XIA_ROUTERS:-router0 router1 router2 router3}
     networks:
       net-r0-host:
         ipv4_address: 172.20.0.10
@@ -203,6 +204,7 @@ services:
     environment:
       - XIA_PEER_HOSTS=host0 server0 server1
       - EXPECTED_NAMESERVERS=router1 router3
+      - XIA_ROUTERS=${XIA_ROUTERS:-router0 router1 router2 router3}
     networks:
       net-r2-s0:
         ipv4_address: 172.20.3.10
@@ -227,6 +229,7 @@ services:
     environment:
       - XIA_PEER_HOSTS=host0 server0 server1
       - EXPECTED_NAMESERVERS=router1 router3
+      - XIA_ROUTERS=${XIA_ROUTERS:-router0 router1 router2 router3}
     networks:
       net-r2-s1:
         ipv4_address: 172.20.4.10

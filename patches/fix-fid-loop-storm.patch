@@ -1,0 +1,33 @@
+--- a/click/elements/xia/xcmp.cc
++++ b/click/elements/xia/xcmp.cc
+@@ -261,9 +261,8 @@
+ 				code = XCMP_UNREACH_HOST;
+ 				break;
+ 			case CLICK_XIA_XID_TYPE_FID:
+-				// FIXME: what should this do?
+-				INFO("Unreachable for a FID!");
+-				break;
++				// Drop duplicate/unreachable FID floods silently to prevent storms in rings.
++				return;
+ 			default:
+ 				code = XCMP_UNREACH_INTENT;
+ 		}
+--- a/click/elements/xia/fidrouteengine.cc
++++ b/click/elements/xia/fidrouteengine.cc
+@@ -383,7 +383,7 @@
+ 
+ 		if (seq == si.seq) {
+ 			// duplicate
+-			INFO("FID Engine: dup sequence #");
++			// Dropped silently to prevent syslog flooding in cyclic topologies
+ 			return false;
+ 
+ 		} else if (forward > reverse) {
+@@ -398,6 +398,6 @@
+ 				INFO("Seq number is stale, but timestamp is newer.\nResetting last seqeuce number value");
+ 			} else {
+ 				// the timestamp is also old
+-				INFO("FID Engine: stale seq #");
++				// Dropped silently to prevent syslog flooding in cyclic topologies
+ 				return false;
+ 			}
