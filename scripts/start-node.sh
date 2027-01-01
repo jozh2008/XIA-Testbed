@@ -45,6 +45,19 @@ echo "[$(hostname)] using merged nameservers:"
 cat etc/resolv.conf
 
 # ----------------------------------------------------------------------
+# Wait for ALL routers to finish xdag before starting this host.
+# ----------------------------------------------------------------------
+
+echo "[$(hostname)] waiting for router DAGs before joining..."
+for r in router0 router1 router2 router3; do
+    until [ -s "/shared/dag_${r}.txt" ]; do
+        sleep 1
+    done
+done
+echo "[$(hostname)] all routers are ready!"
+
+
+# ----------------------------------------------------------------------
 # Start XIA host.
 # ----------------------------------------------------------------------
 
