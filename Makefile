@@ -5,7 +5,7 @@ NODES := router0 router1 router2 host0 server0 server1 router3
 
 .PHONY: all build rebuild up down reset restart \
         status logs check \
-        $(addprefix shell-,$(NODES)) \
+        shell-% \
         xdag xroute \
         install-bats test test-debug \
         node-off node-kill node-on node-bounce \
@@ -42,7 +42,7 @@ rebuild:
 # ============================================================
 
 up:
-	$(COMPOSE) up -d --build
+	$(COMPOSE) up -d
 
 down:
 	$(COMPOSE) down -v --remove-orphans
