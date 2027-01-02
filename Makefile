@@ -169,7 +169,7 @@ node-on:
 
 node-bounce:
 	$(require_node)
-	$(MAKE) check
+	$(MAKE) check 
 	$(MAKE) node-off NODE=$(NODE)
 	$(MAKE) node-on NODE=$(NODE)
 	$(MAKE) check
