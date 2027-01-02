@@ -163,22 +163,45 @@ restore_self_route
 # Publish router DAG atomically
 # ----------------------------------------------------------------------
 
-tmp_dag="/shared/dag_${node}.txt.tmp"
+# Ensure both own AD and HID self-routes exist (xdag requires both)
+# Ensure both own AD and HID self-routes exist (xdag requires both)
+own_ad="$(grep -oE 'AD:[0-9a-f]{40}' /opt/xia-core/etc/address.conf | head -n1)"
+own_hid="$(grep -oE 'HID:[0-9a-f]{40}' /opt/xia-core/etc/address.conf | head -n1)"
+
+# Wait for xdag to emit a non-empty DAG
 dag_wait_start=$SECONDS
-until xdag > "$tmp_dag" 2>> /tmp/xdag_err.log && [ -s "$tmp_dag" ]; do
+tmp_dag="$(mktemp)"
+: > /tmp/xdag_err.log
+
+until timeout 5 xdag > "$tmp_dag" 2>> /tmp/xdag_err.log && [ -s "$tmp_dag" ]; do
+    rc=$?
+    echo "[$node] xdag failed (rc=$rc, size=$(wc -c < "$tmp_dag" 2>/dev/null || echo 0))" >> /tmp/xdag_err.log
+
+    # Re-assert self-routes if xrouted overwrote them
+    if [ -n "$own_ad" ]; then
+        xroute -a "AD,${own_ad},-2" 2>> /tmp/xdag_err.log || true
+    fi
+    if [ -n "$own_hid" ]; then
+        xroute -a "HID,${own_hid},-2" 2>> /tmp/xdag_err.log || true
+    fi
+
     if [ $((SECONDS - dag_wait_start)) -ge "$STARTUP_TIMEOUT" ]; then
         echo "[$node] ERROR: timed out after ${STARTUP_TIMEOUT}s waiting for xdag output" >&2
-        echo "[$node] --- /tmp/xdag_err.log ---" >&2
-        cat /tmp/xdag_err.log >&2 || true
-        echo "[$node] --- end xdag_err.log ---" >&2
+        echo "[$node] --- /tmp/xdag_err.log (last 20 lines) ---" >&2
+        tail -n 20 /tmp/xdag_err.log >&2 || true
+        echo "[$node] --- xroute -v --type=AD ---" >&2
+        xroute -v --type=AD >&2 || true
+        echo "[$node] --- xroute -v --type=HID ---" >&2
+        xroute -v --type=HID >&2 || true
+        echo "[$node] --- end diagnostics ---" >&2
         rm -f "$tmp_dag"
         exit 1
     fi
     sleep 1
 done
-mv -f "$tmp_dag" "/shared/dag_${node}.txt"
 
-log "published router DAG to /shared/dag_${node}.txt"
+mv -f "$tmp_dag" "/shared/dag_${node}.txt"
+echo "[$node] published router DAG to /shared/dag_${node}.txt"
 rebuild_hosts_xia 0
 
 # ----------------------------------------------------------------------

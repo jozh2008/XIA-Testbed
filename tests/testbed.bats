@@ -11,6 +11,24 @@ teardown() {
     $COMPOSE exec -T host0 rm -f "${XFTP_DIR}/downloaded_test.txt" 2>/dev/null || true
 }
 
+# Prints expected vs. actual details only when DEBUG=1 (e.g., `make test-debug`)
+fail_with_details() {
+    local title="$1"
+    local expected="$2"
+    local actual="$3"
+    local extra="${4:-}"
+
+    if [ "${DEBUG:-0}" -eq 1 ]; then
+        printf 'FAIL [%s] (status: %s)\n' "$title" "${status:-unknown}"
+        printf 'Expected: %s\n' "$expected"
+        printf -- '--- actual output ---\n%s\n---------------------\n' "${actual:-<empty>}"
+        if [ -n "$extra" ]; then
+            printf -- '--- extra output ---\n%s\n--------------------\n' "$extra"
+        fi
+    fi
+    return 1
+}
+
 # ============================================================
 # 1. xping Connectivity Tests (All 42 Pairs)
 # ============================================================
@@ -21,10 +39,7 @@ run_xping() {
     local dst="$2"
     run $COMPOSE exec -T "$src" xping -c 3 "$dst"
     if [ "$status" -ne 0 ] || [[ "$output" != *"$expected"* ]]; then
-        printf 'FAIL [xping: %s -> %s] (status: %s)\n' "$src" "$dst" "$status"
-        printf 'Expected to contain: %s\n' "$expected"
-        printf -- '--- output ---\n%s\n--------------\n' "${output:-<empty>}"
-        return 1
+        fail_with_details "xping: $src -> $dst" "to contain: $expected" "$output"
     fi
 }
 
@@ -97,9 +112,9 @@ run_xping() {
 
     # 1. Run stream client and verify echoed messages on host0
     run bash -c "printf 'Test\nMasterProject\n\n' | $COMPOSE exec -T host0 ./applications/example/echoclient-simple"
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"Test"* ]]
-    [[ "$output" == *"MasterProject"* ]]
+    if [ "$status" -ne 0 ] || [[ "$output" != *"Test"* ]] || [[ "$output" != *"MasterProject"* ]]; then
+        fail_with_details "echo (stream) client" "status 0 and output containing 'Test' and 'MasterProject'" "$output"
+    fi
 
     # 2. Wait up to 5s for the server to finish logging the session
     for i in 1 2 3 4 5; do
@@ -108,22 +123,31 @@ run_xping() {
         sleep 1
     done
 
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"XIA Echo Server (v1.0): started"* ]]
-    [[ "$output" == *"Datagram service started"* ]]
-    [[ "$output" == *"www_s.dgram_echo.aaa.xia"* ]]
-    [[ "$output" == *"Stream service started"* ]]
-    [[ "$output" == *"Dgram Server waiting"* ]]
-    [[ "$output" == *"www_s.stream_echo.aaa.xia"* ]]
-    [[ "$output" == *"waiting for a new connection"* ]]
-    [[ "$output" == *"new session"* ]]
-    [[ "$output" == *"peer:DAG"* ]]
-    [[ "$output" == *"received 5 bytes"* ]]
-    [[ "$output" == *"sent 5 bytes"* ]]
-    [[ "$output" == *"received 14 bytes"* ]]
-    [[ "$output" == *"sent 14 bytes"* ]]
-    [[ "$output" == *"received 19 bytes in total"* ]]
-    [[ "$output" == *"closing"* ]]
+    local expected_lines=(
+        "XIA Echo Server (v1.0): started"
+        "Datagram service started"
+        "www_s.dgram_echo.aaa.xia"
+        "Stream service started"
+        "Dgram Server waiting"
+        "www_s.stream_echo.aaa.xia"
+        "waiting for a new connection"
+        "new session"
+        "peer:DAG"
+        "received 5 bytes"
+        "sent 5 bytes"
+        "received 14 bytes"
+        "sent 14 bytes"
+        "received 19 bytes in total"
+        "closing"
+    )
+    if [ "$status" -ne 0 ]; then
+        fail_with_details "echo (stream) server log" "status 0" "$output"
+    fi
+    for line in "${expected_lines[@]}"; do
+        if [[ "$output" != *"$line"* ]]; then
+            fail_with_details "echo (stream) server log" "to contain: $line" "$output"
+        fi
+    done
 }
 
 @test "echo (datagram): host0 sends 512 bytes to echoserver on server0" {
@@ -134,11 +158,20 @@ run_xping() {
     # Run datagram client (non-interactive; sends and receives 512 bytes)
     run $COMPOSE exec -T host0 ./applications/example/echoclient-datagram
 
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"XIA Datagram Echo Client (v1.0): started"* ]]
-    [[ "$output" == *"sent 512 bytes"* ]]
-    [[ "$output" == *"received 512 bytes"* ]]
-    [[ "$output" == *"closed"* ]]
+    local expected_lines=(
+        "XIA Datagram Echo Client (v1.0): started"
+        "sent 512 bytes"
+        "received 512 bytes"
+        "closed"
+    )
+    if [ "$status" -ne 0 ]; then
+        fail_with_details "echo (datagram)" "status 0" "$output"
+    fi
+    for line in "${expected_lines[@]}"; do
+        if [[ "$output" != *"$line"* ]]; then
+            fail_with_details "echo (datagram)" "to contain: $line" "$output"
+        fi
+    done
 }
 
 # ============================================================
@@ -147,6 +180,7 @@ run_xping() {
 
 @test "xftp: host0 retrieves cid_test.txt from server0 by CID" {
     local expected="This file is routed by its hash, not its location."
+    local xftp_output
 
     # Create test file and start xftpd on server0
     $COMPOSE exec -T -w "$XFTP_DIR" server0 bash -c "echo '$expected' > cid_test.txt"
@@ -155,20 +189,15 @@ run_xping() {
 
     # Run xftp client on host0 non-interactively
     run bash -c "printf 'get cid_test.txt downloaded_test.txt\nquit\n' | $COMPOSE exec -T -w '$XFTP_DIR' host0 ./xftp -v"
+    xftp_output="$output"
     if [ "$status" -ne 0 ]; then
-        printf 'FAIL [xftp: host0 -> server0 (xftp -v)] (status: %s)\n' "$status"
-        printf -- '--- xftp -v output ---\n%s\n----------------------\n' "${xftp_output:-<empty>}"
-        return 1
+        fail_with_details "xftp: host0 -> server0 (xftp -v)" "status 0" "$xftp_output"
     fi
 
     # Verify downloaded file content on host0
     run $COMPOSE exec -T -w "$XFTP_DIR" host0 cat downloaded_test.txt
     if [ "$status" -ne 0 ] || [[ "$output" != "$expected" ]]; then
-        printf 'FAIL [xftp: host0 -> server0 (cat downloaded_test.txt)] (status: %s)\n' "$status"
-        printf 'Expected: %s\n' "$expected"
-        printf -- '--- cat output ---\n%s\n------------------\n' "${output:-<empty>}"
-        printf -- '--- xftp -v output ---\n%s\n----------------------\n' "${xftp_output:-<empty>}"
-        return 1
+        fail_with_details "xftp: host0 -> server0 (cat downloaded_test.txt)" "$expected" "$output" "$xftp_output"
     fi
 }
 
@@ -185,12 +214,16 @@ run_xping() {
     # Create source file on server0
     run $COMPOSE exec -T -w "$XFTP_DIR" server0 \
         bash -c "printf '%s\n' '$expected' > cid_test.txt"
-    [ "$status" -eq 0 ]
+    if [ "$status" -ne 0 ]; then
+        fail_with_details "xftp: create source file" "status 0" "$output"
+    fi
 
     # Calculate source hash
     run $COMPOSE exec -T -w "$XFTP_DIR" server0 \
         sha256sum cid_test.txt
-    [ "$status" -eq 0 ]
+    if [ "$status" -ne 0 ]; then
+        fail_with_details "xftp: source sha256sum" "status 0" "$output"
+    fi
     source_hash="${output%% *}"
 
     # Start XFTP server
@@ -201,31 +234,27 @@ run_xping() {
     run bash -c \
         "printf 'get cid_test.txt downloaded_test.txt\nquit\n' |
          $COMPOSE exec -T -w '$XFTP_DIR' host0 ./xftp -v"
-
     xftp_output="$output"
-
     if [ "$status" -ne 0 ]; then
-        printf 'XFTP failed:\n%s\n' "$xftp_output"
-        return 1
+        fail_with_details "xftp: host0 -> server0 (xftp -v)" "status 0" "$xftp_output"
     fi
 
     # Calculate downloaded file hash
     run $COMPOSE exec -T -w "$XFTP_DIR" host0 \
         sha256sum downloaded_test.txt
-
-    [ "$status" -eq 0 ]
+    if [ "$status" -ne 0 ]; then
+        fail_with_details "xftp: downloaded sha256sum" "status 0" "$output" "$xftp_output"
+    fi
     downloaded_hash="${output%% *}"
 
     # Verify content integrity
-    [ "$source_hash" = "$downloaded_hash" ]
+    if [ "$source_hash" != "$downloaded_hash" ]; then
+        fail_with_details "xftp: sha256 mismatch" "$source_hash" "$downloaded_hash" "$xftp_output"
+    fi
 
     # Verify downloaded file content on host0
     run $COMPOSE exec -T -w "$XFTP_DIR" host0 cat downloaded_test.txt
     if [ "$status" -ne 0 ] || [[ "$output" != "$expected" ]]; then
-        printf 'FAIL [xftp: host0 -> server0 (cat downloaded_test.txt)] (status: %s)\n' "$status"
-        printf 'Expected: %s\n' "$expected"
-        printf -- '--- cat output ---\n%s\n------------------\n' "${output:-<empty>}"
-        printf -- '--- xftp -v output ---\n%s\n----------------------\n' "${xftp_output:-<empty>}"
-        return 1
+        fail_with_details "xftp: host0 -> server0 (cat downloaded_test.txt)" "$expected" "$output" "$xftp_output"
     fi
 }
